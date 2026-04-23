@@ -1,0 +1,1 @@
+# shopstr-competency-test
