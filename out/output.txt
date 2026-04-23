@@ -1,0 +1,153 @@
+Shopstr NIP-99 Standalone Fetch
+Run at  : 2026-04-23T12:02:30.016Z
+Relays  : wss://relay.damus.io, wss://relay.nostr.band, wss://nos.lol
+Filter  : kinds=[30402], limit=50
+Timeout : 15s
+Mode    : READ-ONLY (writable: false)
+
+Fetched 50 raw events in 4997ms
+Parsed  : 50 valid ProductData objects
+
+─────────────────────────────────────────────────────
+  SAMPLE LISTINGS
+─────────────────────────────────────────────────────
+
+  [1] Music Producer and Studio open for Production
+      id        : 5f550454f876ff9bac3358535ff6fa3818b5c762996e3f17c96e0d8988e2d088
+      pubkey    : cbd2ff2aca546769a8da6b2d3876da47a01ee6902a8ce060a955471b0b92b116
+      price     : 100000 SATS
+      shipping  : not set
+      location  : not set
+      images    : 7
+      categories: Services, Music production, Mixing - Mastering, Studio Recordings
+      summary   : (no summary)
+
+  [2] Vendo Bitcoin por BBVA Efectivo Movil
+      id        : 70a3df3893a457783c24ae6b7ce42f22a311487a2766b42edc01f8e40e7d2aec
+      pubkey    : 0000000287d80000b421da1ef9556a969689c1c21d45582b6184cc5162799156
+      price     : 200 EUR
+      shipping  : not set
+      location  : sensezna
+      images    : 2
+      categories: mercasats, p2p, bitcoin, bitcoin
+      summary   : 💸 Vendo 300k sats por 200€ ⚡️🔥
+🏦 Solo para clientes BB...
+
+  [3] Test Service E2E 1776917824858
+      id        : 544dca8e843d974bf14c7bde7042fcc19a6510f57af23b09e1fb34b8f51da853
+      pubkey    : bc550fa5ea03879f2ef218108c050abf94a42fc2ca90925525c41ea46a2091b4
+      price     : 10000 sats
+      shipping  : not set
+      location  : not set
+      images    : 0
+      categories: dev
+      summary   : This is a test listing created by E2E tests to verify the...
+
+  [4] Test Service E2E 1776917531302
+      id        : 3e4e3efcb01faa712161523cd3209ea99a4760deed3023c2625414694840ff2d
+      pubkey    : c64abbff3892556853f0cbaf718b03d85379efcb450e762410669c3ad8b67429
+      price     : 10000 sats
+      shipping  : not set
+      location  : not set
+      images    : 0
+      categories: dev
+      summary   : This is a test listing created by E2E tests to verify own...
+
+  [5] Doughstr - Dehydrated Sourdough Starter
+      id        : 3cf1db0a72cda7182b164601715135267e2d5e2881a2a509094a965b4b9c931c
+      pubkey    : 8a7eed2d9df93c9422db4a341c35f0de12499ba1019563cf070d2485a2754535
+      price     : 20 USD
+      shipping  : not set
+      location  : not set
+      images    : 3
+      categories: food, sourdough
+      summary   : ***US SHIPPING ONLY***
+
+*It ships faster than a Sunday se...
+
+  [6] Consultoria
+      id        : d99fc26bfba31edc6e212eade4a086848557231fa5fef696a61025294ed55982
+      pubkey    : 0000000287d80000b421da1ef9556a969689c1c21d45582b6184cc5162799156
+      price     : 60000 SAT
+      shipping  : not set
+      location  : tenerife
+      images    : 2
+      categories: mercasats, p2p, bitcoin, serveis
+      summary   : Si estas en Tenerife y tienes dudas sobre Bitcoin...!Pode...
+
+  [7] Privacy server Start9 Server One 2026
+      id        : 6624aea7b90d18f7f1741f1f26f181ef0edfae57b1fd8ce19c94f51aca3bfffc
+      pubkey    : 9650bab82237dc226831a7b5e64ad40180ef71ae78bea1152315576e6bc07247
+      price     : 854 EUR
+      shipping  : not set
+      location  : not set
+      images    : 7
+      categories: Bitcoin
+      summary   : REVOLUTIONARY HOME SERVER
+
+  [8] RelayVM
+      id        : b20ddda0a3424a2ca7777e3eb3fefc38e070df0fa320dc144e627991813f6a1a
+      pubkey    : e771af0b05c8e95fcdf6feb3500544d2fb1ccd384788e9f490bb3ee28e8ed66f
+      price     : 0 ?
+      shipping  : not set
+      location  : not set
+      images    : 0
+      categories: l402, lightning, data
+      summary   : Provides nostr relay data with a variety of request param...
+
+  [9] Remove Bottom
+      id        : 68a3f6ef2e622bca05b77d5c6594b69c709f8c4068cbd62877b5ffbdcc48e711
+      pubkey    : 958210cf2d5c92cd1164533ccb9792086ad4517f55c4f069ab5cb17d4f8db524
+      price     : 0 ?
+      shipping  : not set
+      location  : not set
+      images    : 0
+      categories: GameMod
+      summary   : This mod removes the bottom part of Diana's Jacket. Inten...
+
+  [10] Bunnysuit Graves
+      id        : f219a73f0d42393296dd9db7a1ec2ce1fb74dd45f2369a89ae4e918c89666393
+      pubkey    : e1e65c542373e2af65eeaaa87944e7a76d94007f60026326f41b514db62e73cf
+      price     : 0 ?
+      shipping  : not set
+      location  : not set
+      images    : 0
+      categories: GameMod
+      summary   : The Goth girl Graves in a sexy Bunny Suit.
+
+  ... and 40 more listings (see out/products.json for full data)
+
+─────────────────────────────────────────────────────
+  FIELD PRESENCE ANALYSIS  (sample: 50 listings)
+─────────────────────────────────────────────────────
+
+  Core fields (protocol-mandatory or form-required):
+    id                 ████████████████████ 100% (50/50)
+    pubkey             ████████████████████ 100% (50/50)
+    createdAt          ████████████████████ 100% (50/50)
+    d                  ████████████████████ 100% (50/50)
+    title              ████████████████████ 100% (50/50)
+    summary            ██████████████████░░  90% (45/50)
+    price              ███████████████████░  94% (47/50)
+    currency           ███████████████████░  94% (47/50)
+
+  Optional fields (how often they appear on live listings):
+    d                  ████████████████████ 100% (50/50)
+    images             ██████████████░░░░░░  72% (36/50)
+    publishedAt        ████████████░░░░░░░░  60% (30/50)
+    location           ██████████░░░░░░░░░░  48% (24/50)
+    status             ██████████░░░░░░░░░░  48% (24/50)
+    shippingType       ███████░░░░░░░░░░░░░  34% (17/50)
+    shippingCost       ███████░░░░░░░░░░░░░  34% (17/50)
+    restrictions       ████░░░░░░░░░░░░░░░░  20% (10/50)
+    condition          ████░░░░░░░░░░░░░░░░  18% (9/50)
+    required           ███░░░░░░░░░░░░░░░░░  16% (8/50)
+    quantity           ░░░░░░░░░░░░░░░░░░░░   2% (1/50)
+    sizes              ░░░░░░░░░░░░░░░░░░░░   2% (1/50)
+    bulkPrices         ░░░░░░░░░░░░░░░░░░░░   2% (1/50)
+    volumes            ░░░░░░░░░░░░░░░░░░░░   0% (0/50)
+    weights            ░░░░░░░░░░░░░░░░░░░░   0% (0/50)
+    pickupLocations    ░░░░░░░░░░░░░░░░░░░░   0% (0/50)
+    expiration         ░░░░░░░░░░░░░░░░░░░░   0% (0/50)
+    contentWarning     ░░░░░░░░░░░░░░░░░░░░   0% (0/50)
+─────────────────────────────────────────────────────

@@ -7,15 +7,25 @@
  * Runs entirely outside Next.js — no Postgres, no auth, no browser APIs.
  *
  * Usage:
- *   npm run fetch           → human-readable summary table
- *   npm run fetch:json      → raw JSON array of all ProductData objects
+ *   npm run fetch           → console table + field analysis; saves to out/
+ *   npm run fetch:json      → raw JSON to stdout; saves to out/
  *   npx tsx src/fetch-live.ts
+ *
+ * Output files (always written after a successful fetch):
+ *   out/output.txt          → human-readable listing table + field analysis
+ *   out/products.json       → full ProductData array (JSON)
  */
 
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { NostrManager } from "./nostr-manager.js";
 import { parseTags, type ProductData } from "./product-parser-functions.js";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR = path.resolve(__dirname, "..", "out");
 
 /**
  * Public relays known to carry Shopstr listings.
@@ -35,12 +45,15 @@ const FETCH_TIMEOUT_MS = 15_000;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatSats(sats: number): string {
-  return `${sats.toLocaleString()} sats`;
-}
-
 function truncate(str: string, len = 60): string {
   return str.length > len ? str.slice(0, len - 3) + "..." : str;
+}
+
+/** Ensure the out/ directory exists */
+function ensureOutDir(): void {
+  if (!fs.existsSync(OUT_DIR)) {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+  }
 }
 
 /** Serialize ProductData for JSON output — Maps need to become plain objects */
@@ -59,7 +72,7 @@ function serializeProduct(p: ProductData): object {
     bulkPrices: p.bulkPrices
       ? Object.fromEntries(p.bulkPrices)
       : undefined,
-    rawEvent: undefined, // omit the raw event from output to keep it readable
+    rawEvent: undefined, // omit raw event — it duplicates all the parsed fields
   };
 }
 
@@ -88,28 +101,37 @@ const OPTIONAL_FIELDS: FieldName[] = [
   "required",
 ];
 
-function analyzeFieldPresence(products: ProductData[]): void {
-  if (products.length === 0) return;
+/**
+ * Build the human-readable field presence analysis as a string.
+ * Returns the full block so it can be both printed and saved.
+ */
+function buildFieldAnalysis(products: ProductData[]): string {
+  const lines: string[] = [];
 
-  console.log("\n─────────────────────────────────────────────────────");
-  console.log(`  FIELD PRESENCE ANALYSIS  (sample: ${products.length} listings)`);
-  console.log("─────────────────────────────────────────────────────");
+  lines.push("");
+  lines.push("─────────────────────────────────────────────────────");
+  lines.push(`  FIELD PRESENCE ANALYSIS  (sample: ${products.length} listings)`);
+  lines.push("─────────────────────────────────────────────────────");
 
   // Core fields — always expected
-  const coreFields: FieldName[] = ["id", "pubkey", "createdAt", "d", "title", "summary", "price", "currency"];
-  console.log("\n  Core fields (protocol-mandatory or form-required):");
+  const coreFields: FieldName[] = [
+    "id", "pubkey", "createdAt", "d",
+    "title", "summary", "price", "currency",
+  ];
+  lines.push("\n  Core fields (protocol-mandatory or form-required):");
   for (const field of coreFields) {
     const count = products.filter((p) => {
       const v = p[field];
       return v !== undefined && v !== "" && v !== 0;
     }).length;
     const pct = Math.round((count / products.length) * 100);
-    const bar = "█".repeat(Math.round(pct / 5)) + "░".repeat(20 - Math.round(pct / 5));
-    console.log(`    ${field.padEnd(18)} ${bar} ${pct}% (${count}/${products.length})`);
+    const bar =
+      "█".repeat(Math.round(pct / 5)) +
+      "░".repeat(20 - Math.round(pct / 5));
+    lines.push(`    ${field.padEnd(18)} ${bar} ${String(pct).padStart(3)}% (${count}/${products.length})`);
   }
 
-  // Optional fields — what we actually find
-  console.log("\n  Optional fields (how often they appear on live listings):");
+  lines.push("\n  Optional fields (how often they appear on live listings):");
   const results = OPTIONAL_FIELDS.map((field) => {
     const count = products.filter((p) => {
       const v = p[field];
@@ -122,14 +144,63 @@ function analyzeFieldPresence(products: ProductData[]): void {
     return { field, count, pct: Math.round((count / products.length) * 100) };
   });
 
-  // Sort by percentage descending
   results.sort((a, b) => b.pct - a.pct);
 
   for (const { field, count, pct } of results) {
-    const bar = "█".repeat(Math.round(pct / 5)) + "░".repeat(20 - Math.round(pct / 5));
-    console.log(`    ${field.padEnd(18)} ${bar} ${pct}% (${count}/${products.length})`);
+    const bar =
+      "█".repeat(Math.round(pct / 5)) +
+      "░".repeat(20 - Math.round(pct / 5));
+    lines.push(`    ${field.padEnd(18)} ${bar} ${String(pct).padStart(3)}% (${count}/${products.length})`);
   }
-  console.log("─────────────────────────────────────────────────────\n");
+  lines.push("─────────────────────────────────────────────────────\n");
+
+  return lines.join("\n");
+}
+
+/**
+ * Build the full human-readable listing table as a string.
+ */
+function buildListingTable(products: ProductData[], fetchedCount: number, elapsedMs: number): string {
+  const lines: string[] = [];
+  const ts = new Date().toISOString();
+
+  lines.push(`Shopstr NIP-99 Standalone Fetch`);
+  lines.push(`Run at  : ${ts}`);
+  lines.push(`Relays  : ${RELAYS.join(", ")}`);
+  lines.push(`Filter  : kinds=[30402], limit=${FETCH_LIMIT}`);
+  lines.push(`Timeout : ${FETCH_TIMEOUT_MS / 1000}s`);
+  lines.push(`Mode    : READ-ONLY (writable: false)`);
+  lines.push(``);
+  lines.push(`Fetched ${fetchedCount} raw events in ${elapsedMs}ms`);
+  lines.push(`Parsed  : ${products.length} valid ProductData objects`);
+  lines.push(``);
+  lines.push("─────────────────────────────────────────────────────");
+  lines.push("  SAMPLE LISTINGS");
+  lines.push("─────────────────────────────────────────────────────");
+
+  const sample = products.slice(0, 10);
+  for (let i = 0; i < sample.length; i++) {
+    const p = sample[i]!;
+    lines.push(``);
+    lines.push(`  [${i + 1}] ${p.title || "(no title)"}`);
+    lines.push(`      id        : ${p.id}`);
+    lines.push(`      pubkey    : ${p.pubkey}`);
+    lines.push(`      price     : ${p.price} ${p.currency || "?"}`);
+    lines.push(`      shipping  : ${p.shippingType ?? "not set"}`);
+    lines.push(`      location  : ${p.location || "not set"}`);
+    lines.push(`      images    : ${p.images.length}`);
+    lines.push(`      categories: ${p.categories.join(", ") || "none"}`);
+    lines.push(`      summary   : ${truncate(p.summary || "(no summary)")}`);
+    if (p.sizes?.length)   lines.push(`      sizes     : ${p.sizes.join(", ")}`);
+    if (p.volumes?.length) lines.push(`      volumes   : ${p.volumes.join(", ")}`);
+    if (p.weights?.length) lines.push(`      weights   : ${p.weights.join(", ")}`);
+  }
+  if (products.length > 10) {
+    lines.push(`\n  ... and ${products.length - 10} more listings (see out/products.json for full data)`);
+  }
+
+  lines.push(buildFieldAnalysis(products));
+  return lines.join("\n");
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -137,8 +208,7 @@ function analyzeFieldPresence(products: ProductData[]): void {
 async function main() {
   const jsonMode = process.argv.includes("--json");
 
-  // Suppress "connection timed out" rejections that fire from relay WebSockets
-  // after manager.close() — these are expected cleanup noise, not real errors.
+  // Suppress relay connection timeout noise that fires after manager.close()
   process.on("unhandledRejection", (reason) => {
     const msg = reason instanceof Error ? reason.message : String(reason);
     if (msg.includes("connection timed out") || msg.includes("closed")) return;
@@ -147,15 +217,9 @@ async function main() {
   });
 
   if (!jsonMode) {
-    console.log("Shopstr NIP-99 Standalone Fetch");
-    console.log(`Relays  : ${RELAYS.join(", ")}`);
-    console.log(`Filter  : kinds=[30402], limit=${FETCH_LIMIT}`);
-    console.log(`Timeout : ${FETCH_TIMEOUT_MS / 1000}s`);
-    console.log(`Mode    : READ-ONLY (writable: false)\n`);
     console.log("Connecting to relays...");
   }
 
-  // Initialize with writable: false — the manager's publish() will throw if called
   const manager = new NostrManager(RELAYS, {
     readable: true,
     writable: false,
@@ -165,76 +229,64 @@ async function main() {
   });
 
   let rawEvents: Awaited<ReturnType<typeof manager.fetch>> = [];
+  let elapsedMs = 0;
 
   try {
     const start = Date.now();
-
     rawEvents = await manager.fetch(
       [{ kinds: [30402], limit: FETCH_LIMIT }],
       {},
-      undefined,
+      undefined
     );
-
-    const elapsed = Date.now() - start;
-
-    if (!jsonMode) {
-      console.log(`Fetched ${rawEvents.length} raw events in ${elapsed}ms`);
-      console.log("Parsing events through parseTags()...\n");
-    }
+    elapsedMs = Date.now() - start;
   } catch (err) {
     console.error("Fetch failed:", err instanceof Error ? err.message : err);
     manager.close();
     process.exit(1);
   }
 
-  // Parse all events — parseTags returns undefined for malformed events
+  // Parse — parseTags returns undefined for malformed events
   const products: ProductData[] = rawEvents
     .filter((e) => e.kind === 30402)
     .map((e) => parseTags(e))
     .filter((p): p is ProductData => p !== undefined);
 
   manager.close();
-
-  // Give relay WebSockets 300ms to send close frames, then exit cleanly.
-  // .unref() means this timer won't prevent exit if everything else is done.
   setTimeout(() => process.exit(0), 300).unref();
 
+  // ── Ensure out/ directory exists ──
+  ensureOutDir();
+
+  // ── Always write out/products.json ──
+  const jsonContent = JSON.stringify(products.map(serializeProduct), null, 2);
+  const jsonPath = path.join(OUT_DIR, "products.json");
+  fs.writeFileSync(jsonPath, jsonContent, "utf-8");
+
   if (jsonMode) {
-    console.log(JSON.stringify(products.map(serializeProduct), null, 2));
+    // JSON mode: pipe-friendly stdout output
+    console.log(jsonContent);
+    console.error(`\nSaved ${products.length} products → ${jsonPath}`);
     return;
   }
 
-  // ── Human-readable summary ──
+  // ── Human-readable mode ──
   if (products.length === 0) {
     console.log("No valid products parsed.");
     return;
   }
 
-  console.log(`Successfully parsed ${products.length} ProductData objects\n`);
-  console.log("─────────────────────────────────────────────────────");
-  console.log("  SAMPLE LISTINGS");
-  console.log("─────────────────────────────────────────────────────");
+  const humanContent = buildListingTable(products, rawEvents.length, elapsedMs);
 
-  // Print first 10 products in a table
-  const sample = products.slice(0, 10);
-  for (let i = 0; i < sample.length; i++) {
-    const p = sample[i]!;
-    console.log(`\n  [${i + 1}] ${p.title || "(no title)"}`);
-    console.log(`      id       : ${p.id}`);
-    console.log(`      pubkey   : ${p.pubkey}`);
-    console.log(`      price    : ${p.price} ${p.currency || "?"}`);
-    console.log(`      shipping : ${p.shippingType ?? "not set"}`);
-    console.log(`      location : ${p.location || "not set"}`);
-    console.log(`      images   : ${p.images.length}`);
-    console.log(`      categories: ${p.categories.join(", ") || "none"}`);
-    console.log(`      summary  : ${truncate(p.summary || "(no summary)")}`);
-    if (p.sizes?.length) console.log(`      sizes    : ${p.sizes.join(", ")}`);
-    if (p.volumes?.length) console.log(`      volumes  : ${p.volumes.join(", ")}`);
-    if (p.weights?.length) console.log(`      weights  : ${p.weights.join(", ")}`);
-  }
+  // Print to console
+  console.log(humanContent);
 
-  // Field presence analysis — this is Deliverable 2 data
-  analyzeFieldPresence(products);
+  // Save to out/output.txt
+  const txtPath = path.join(OUT_DIR, "output.txt");
+  fs.writeFileSync(txtPath, humanContent, "utf-8");
+
+  console.log(`\nSaved to:`);
+  console.log(`  ${txtPath}`);
+  console.log(`  ${jsonPath}`);
 }
 
 main().catch((err) => {
