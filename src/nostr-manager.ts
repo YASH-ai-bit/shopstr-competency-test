@@ -1,0 +1,262 @@
+/**
+ * Extracted from utils/nostr/nostr-manager.ts in the shopstr repo.
+ *
+ * CHANGES vs the original:
+ *   1. Removed the three signer imports (NostrNIP46Signer, NostrNSecSigner,
+ *      NostrNIP07Signer) and the static `signerFrom()` method that used them.
+ *      Those are browser/extension-specific and not needed for read-only relay access.
+ *   2. Updated the timeout import to the local path.
+ *   3. All other logic is preserved verbatim — including:
+ *      - verifyEvent() on every received event (cryptographic validation)
+ *      - sleep/wake relay GC lifecycle
+ *      - writable: false guard on publish()
+ *      - EOSE-based fetch() resolution
+ *
+ * The `writable: false` constructor param is the primary read-only safety
+ * guarantee: calling publish() throws immediately when writable is false.
+ */
+
+import {
+  SimplePool,
+  Filter as NToolFilter,
+  Event as NToolEvent,
+  EventTemplate as NToolEventTemplate,
+  verifyEvent,
+} from "nostr-tools";
+import { SubscribeManyParams, SubCloser } from "nostr-tools/abstract-pool";
+import { newPromiseWithTimeout } from "./timeout.js";
+
+export type NostrRelay = {
+  url: string;
+  disconnect: () => Promise<void>;
+  connect: () => Promise<void>;
+  activeSubs: Array<NostrSub>;
+  sleeping: boolean;
+  lastActive: number;
+};
+
+export type NostrSub = {
+  _sub: SubCloser;
+  close: () => Promise<void>;
+};
+
+export type NostrFilter = NToolFilter;
+export type NostrEvent = NToolEvent;
+export type NostrEventTemplate = NToolEventTemplate;
+
+export type NostrManagerParams = {
+  connectionTimeout?: number;
+  keepAliveTime: number;
+  gcInterval: number;
+  readable?: boolean;
+  writable?: boolean;
+};
+
+export class NostrManager {
+  private readonly pool: SimplePool;
+  private readonly params: NostrManagerParams;
+  private readonly relays: Array<NostrRelay> = [];
+  private gcTimeout: any;
+
+  constructor(relays: Array<string> = [], params?: NostrManagerParams) {
+    const {
+      keepAliveTime = 1000 * 60 * 5,
+      gcInterval = 1000 * 60 * 5,
+      connectionTimeout = undefined,
+      readable = true,
+      writable = true,
+    } = params || {};
+
+    this.pool = new SimplePool();
+    this.params = {
+      keepAliveTime,
+      gcInterval,
+      connectionTimeout,
+      readable,
+      writable,
+    };
+    for (const relay of relays) {
+      this.addRelay(relay, { connectionTimeout });
+    }
+    this.gc().catch(console.error);
+  }
+
+  private keepAlive(relays: NostrRelay[]) {
+    for (const relay of relays) {
+      if (relay.sleeping) {
+        // relay.connect() is async — attach .catch() so a connection timeout
+        // after manager.close() does not become an UnhandledPromiseRejection.
+        relay.connect().catch(() => {});
+        relay.sleeping = false;
+      }
+      relay.lastActive = Date.now();
+    }
+  }
+
+  private async gc() {
+    try {
+      for (const relay of this.relays) {
+        if (
+          !relay.sleeping &&
+          relay.activeSubs.length === 0 &&
+          Date.now() - relay.lastActive > this.params.keepAliveTime
+        ) {
+          try {
+            await relay.disconnect();
+          } catch (e) {
+            console.error(e);
+          }
+          relay.sleeping = true;
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    this.gcTimeout = setTimeout(() => {
+      this.gc();
+    }, this.params.keepAliveTime);
+  }
+
+  public async subscribe(
+    filters: NostrFilter[],
+    params: SubscribeManyParams,
+    relayUrls?: string[]
+  ): Promise<NostrSub> {
+    if (!this.params.readable) throw new Error("not readable");
+
+    if (params?.onevent) {
+      const onevent = params.onevent;
+      params.onevent = (event: NostrEvent) => {
+        // Cryptographic signature verification on every received event
+        if (verifyEvent(event)) {
+          onevent(event);
+        }
+      };
+    }
+
+    if (relayUrls) {
+      for (const relayUrl of relayUrls) {
+        this.addRelay(relayUrl);
+      }
+    }
+
+    const relays = relayUrls
+      ? this.relays.filter((r) => relayUrls.includes(r.url))
+      : this.relays;
+
+    const requests = relays.flatMap((r) =>
+      filters.map((f) => ({ url: r.url, filter: f }))
+    );
+
+    const sub: NostrSub = {
+      _sub: this.pool.subscribeMap(requests, params ?? {}),
+      close: async () => {
+        sub._sub.close();
+        for (const relay of relays) {
+          const activeSubs = relay.activeSubs;
+          const i = activeSubs.indexOf(sub);
+          if (i !== -1) activeSubs.splice(i, 1);
+        }
+      },
+    };
+
+    for (const relay of relays) {
+      relay.activeSubs.push(sub);
+    }
+    this.keepAlive(relays);
+    return sub;
+  }
+
+  public async fetch(
+    filters: NostrFilter[],
+    params?: SubscribeManyParams,
+    relayUrls?: string[]
+  ): Promise<NostrEvent[]> {
+    return await newPromiseWithTimeout(async (resolve, _reject) => {
+      if (!params) params = {};
+      if (!params.onevent) params.onevent = () => {};
+      if (!params.oneose) params.oneose = () => {};
+
+      const onEvent = params.onevent;
+      const onEose = params.oneose;
+      const fetchedEvents: Array<NostrEvent> = [];
+
+      params.onevent = (event: NostrEvent) => {
+        fetchedEvents.push(event);
+        return onEvent!(event);
+      };
+
+      // Resolves the promise when EOSE (End of Stored Events) is received
+      params.oneose = () => {
+        sub!.close();
+        resolve(fetchedEvents);
+        return onEose!();
+      };
+
+      const sub = await this.subscribe(filters, params, relayUrls);
+    });
+  }
+
+  public async publish(event: NostrEvent, relayUrls?: string[]): Promise<void> {
+    // Hard guard — this manager is initialized with writable: false
+    if (!this.params.writable) throw new Error("not writable");
+    if (relayUrls) {
+      for (const relayUrl of relayUrls) {
+        this.addRelay(relayUrl);
+      }
+    }
+    const relays = relayUrls
+      ? this.relays.filter((r) => relayUrls.includes(r.url))
+      : this.relays;
+    this.keepAlive(relays);
+    await Promise.allSettled(
+      this.pool.publish(
+        relays.map((r) => r.url),
+        event
+      )
+    );
+  }
+
+  public addRelay(
+    relayUrl: string,
+    params?: { connectionTimeout?: number }
+  ): void {
+    if (this.relays.find((r) => r.url === relayUrl)) return;
+    const r = this.pool.ensureRelay(relayUrl, params);
+    const relay: NostrRelay = {
+      url: relayUrl,
+      connect: async () => {
+        this.pool.ensureRelay(relayUrl, params);
+        await (await r).connect();
+      },
+      disconnect: async () => {
+        (await r).close();
+      },
+      activeSubs: [],
+      sleeping: true,
+      lastActive: Date.now(),
+    };
+    this.relays.push(relay);
+  }
+
+  public addRelays(
+    relayUrls: string[],
+    params?: { connectionTimeout?: number }
+  ): void {
+    for (const relayUrl of relayUrls) {
+      this.addRelay(relayUrl, params);
+    }
+  }
+
+  public close() {
+    clearTimeout(this.gcTimeout);
+    for (const relay of this.relays) {
+      for (const sub of [...relay.activeSubs]) {
+        sub.close();
+      }
+      // Disconnect is async — suppress errors from already-closed sockets.
+      relay.disconnect().catch(() => {});
+    }
+    this.relays.length = 0;
+  }
+}

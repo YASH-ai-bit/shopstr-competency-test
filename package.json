@@ -1,0 +1,19 @@
+{
+  "name": "shopstr-mcp-competency-test",
+  "version": "1.0.0",
+  "description": "Standalone script that fetches NIP-99 (Kind 30402) Shopstr product listings directly from Nostr relays — no Next.js, no Postgres, no auth.",
+  "type": "module",
+  "scripts": {
+    "fetch": "tsx src/fetch-live.ts",
+    "fetch:json": "tsx src/fetch-live.ts --json",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "nostr-tools": "^2.23.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20.7.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.4.0"
+  }
+}
